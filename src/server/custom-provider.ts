@@ -18,6 +18,7 @@ import {
 	CUSTOM_MODEL_DEFAULT_MAX_TOKENS,
 	customProviderUsable,
 	normalizeBaseUrl,
+	normalizeUserAgent,
 	type CustomModel,
 	type CustomModelOverride,
 } from "../core/settings.ts";
@@ -35,8 +36,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * cannot acquire a later endpoint's key. No file configuration source exists. */
 export function installCustomProviderSource(readAuth = customAuthState): void {
 	let fingerprint: string | undefined;
+	let activeUserAgent: string | undefined;
 	configureProviderSource({
 		isCustom: (id) => id === CUSTOM_PROVIDER.id,
+		userAgent: (id) => (id === CUSTOM_PROVIDER.id ? activeUserAgent : undefined),
 		sync(models) {
 			const cp = readSettings()?.customProvider;
 			// Validate the durable nonce/URL/mode before resolving ANY credential.
@@ -46,8 +49,13 @@ export function installCustomProviderSource(readAuth = customAuthState): void {
 			const ready = customProviderUsable(cp) && auth.readable && customBindingMatches(cp, auth.binding) && (cp.authMode === "keyless" || customKeyAuthorized(cp, auth));
 			const next = JSON.stringify([cp, auth]); // Private in-memory fingerprint, never a public revision.
 			if (next === fingerprint) return;
-			if (ready) models.setProvider(buildOpenAiCompatibleProvider({ ...cp, baseUrl: cp.baseUrl, models: cp.models ?? [], apiKey: key }));
-			else models.deleteProvider(CUSTOM_PROVIDER.id);
+			if (ready) {
+				activeUserAgent = normalizeUserAgent(cp.userAgent) || undefined;
+				models.setProvider(buildOpenAiCompatibleProvider({ ...cp, baseUrl: cp.baseUrl, models: cp.models ?? [], apiKey: key }));
+			} else {
+				activeUserAgent = undefined;
+				models.deleteProvider(CUSTOM_PROVIDER.id);
+			}
 			fingerprint = next;
 		},
 	});
@@ -126,15 +134,19 @@ export type DiscoverResult =
 /** Probe GET {baseUrl}/models for model ids. Scheme validated (http/https
  *  only); keyless endpoints answer without a bearer. Non-2xx or unparseable
  *  body → honest error, never a silent empty list. */
-export async function discoverModels(baseUrl: string, apiKey?: string): Promise<DiscoverResult> {
+export async function discoverModels(baseUrl: string, apiKey?: string, userAgent?: string): Promise<DiscoverResult> {
 	const base = normalizeBaseUrl(baseUrl);
 	if (!base) return { ok: false, error: "Base URL must be a valid http(s) URL" };
 	const key = apiKey?.trim();
+	const ua = normalizeUserAgent(userAgent);
+	const headers: Record<string, string> = {};
+	if (key) headers.authorization = `Bearer ${key}`;
+	if (ua) headers["user-agent"] = ua;
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), 15_000);
 	try {
 		const res = await fetch(`${base}/models`, {
-			headers: key ? { authorization: `Bearer ${key}` } : {},
+			headers,
 			signal: controller.signal,
 			redirect: "manual",
 		});

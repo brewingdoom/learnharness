@@ -1,7 +1,7 @@
 /** PR #62's connect/manual-model/offline-pin workflow, with host request,
  * credential-binding and optimistic-write boundaries. No secret reaches GET. */
 import { createHmac, randomBytes } from "node:crypto";
-import { normalizeBaseUrl, parseModelIds, sanitizeCustomModelOverrides, type CustomProviderSettings } from "../core/settings.ts";
+import { CUSTOM_USER_AGENT_MAX_LENGTH, normalizeBaseUrl, normalizeUserAgent, parseModelIds, sanitizeCustomModelOverrides, type CustomProviderSettings } from "../core/settings.ts";
 import { readSettings, writeSettings } from "../store/settings.ts";
 import { readCustomAuth } from "../store/auth.ts";
 import { customAuthState, customKeyAuthorized, persistCustomAuth } from "./custom-provider-auth.ts";
@@ -42,6 +42,7 @@ export function customProviderGet(request: Request): Response {
 	return response({
 		baseUrl: s.cp?.baseUrl ?? "", authMode: s.cp?.authMode ?? "keyless",
 		models: s.cp?.models ?? [], overrides: s.cp?.overrides ?? {}, manualModels: s.cp?.manualModels ?? [],
+		userAgent: s.cp?.userAgent ?? "",
 		keyPresent: Boolean(s.key), keySource: s.auth.source,
 		keyReuseRequired: Boolean(s.key) && !customKeyAuthorized(s.cp, s.auth),
 	});
@@ -124,9 +125,13 @@ export async function customProviderMutation(request: Request): Promise<Response
 		}
 		const effectiveKey = authMode === "apiKey" ? (envOwned ? before.key : supplied || before.key) : undefined;
 		if (authMode === "apiKey" && !effectiveKey) return failure("API key mode requires an effective key.");
+		if (raw.userAgent !== undefined && typeof raw.userAgent !== "string") return failure("User-Agent must be a string.");
+		const rawUserAgent = typeof raw.userAgent === "string" ? raw.userAgent.trim() : "";
+		const userAgent = normalizeUserAgent(rawUserAgent);
+		if (rawUserAgent && !userAgent) return failure(`User-Agent must be at most ${CUSTOM_USER_AGENT_MAX_LENGTH} printable ASCII characters.`);
 		const manualModels = parseModelIds(raw.manualModels);
 		if (manualModels.length > 10_000) return failure("Model list exceeds 10000 entries");
-		const found = await discoverModels(base, effectiveKey);
+		const found = await discoverModels(base, effectiveKey, userAgent || undefined);
 		if (!found.ok && (found.fatal || found.status === 401 || found.status === 403)) return failure(found.error, 502);
 		if (!found.ok && !manualModels.length) return failure(`${found.error}. If this endpoint has no /models list, add model IDs manually.`, 502);
 		// Discovery yields; both the custom record and the credential must still
@@ -141,7 +146,7 @@ export async function customProviderMutation(request: Request): Promise<Response
 		const fileKey = authMode === "keyless" ? undefined : supplied && !envOwned ? supplied : now.auth.fileKey;
 		const fileKeyBaseUrl = authMode === "apiKey" ? envOwned ? now.auth.binding?.fileKeyBaseUrl : base : undefined;
 		const binding: CustomAuthBinding = { version: 1, id, baseUrl: base, authMode, ...(fileKey && fileKeyBaseUrl ? { fileKeyBaseUrl } : {}) };
-		commit({ baseUrl: base, authMode, credentialBindingId: id, models, overrides, ...(manualModels.length ? { manualModels } : {}) }, binding, fileKey);
+		commit({ baseUrl: base, authMode, credentialBindingId: id, models, overrides, ...(manualModels.length ? { manualModels } : {}), ...(userAgent ? { userAgent } : {}) }, binding, fileKey);
 		return response({ ok: true, models });
 	} catch (error) {
 		return failure(error instanceof CustomBodyLimitError ? "Configuration body exceeds 64 KiB." : error instanceof SyntaxError ? "Invalid JSON body." : "Unable to save custom configuration. Reload configuration and retry.", error instanceof CustomBodyLimitError ? 413 : error instanceof SyntaxError ? 400 : 500);

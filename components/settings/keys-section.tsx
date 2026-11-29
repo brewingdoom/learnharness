@@ -68,6 +68,7 @@ interface CustomStatus {
 	/** User pins by model id (context / max output / thinking). */
 	overrides: Record<string, CustomModelOverride>;
 	manualModels: string[];
+	userAgent: string;
 	keyPresent: boolean;
 }
 
@@ -75,7 +76,7 @@ async function readCustomStatus(inspectKey = false): Promise<CustomStatus> {
 	const response = await fetch(`/api/custom-provider${inspectKey ? "?authMode=apiKey" : ""}`);
 	if (!response.ok) throw new Error("Unable to load custom configuration.");
 	const cp = await response.json() as Partial<CustomStatus>;
-	return { keyReuseRequired: Boolean(cp.keyReuseRequired), revision: response.headers.get("etag") ?? "", authMode: cp.authMode ?? "keyless", keySource: cp.keySource ?? "none", baseUrl: cp.baseUrl ?? "", models: cp.models ?? [], overrides: cp.overrides ?? {}, manualModels: cp.manualModels ?? [], keyPresent: Boolean(cp.keyPresent) };
+	return { keyReuseRequired: Boolean(cp.keyReuseRequired), revision: response.headers.get("etag") ?? "", authMode: cp.authMode ?? "keyless", keySource: cp.keySource ?? "none", baseUrl: cp.baseUrl ?? "", models: cp.models ?? [], overrides: cp.overrides ?? {}, manualModels: cp.manualModels ?? [], userAgent: cp.userAgent ?? "", keyPresent: Boolean(cp.keyPresent) };
 }
 
 /** The curated tools group, pinned by id (the catalog owns the copy;
@@ -525,6 +526,7 @@ export function KeysSection({
 						models={custom?.models ?? []}
 						overrides={custom?.overrides ?? {}}
 						manualModels0={custom?.manualModels ?? []}
+						userAgent0={custom?.userAgent ?? ""}
 						onSaved={async () => {
 							discardCustomEditor();
 							await reload();
@@ -690,7 +692,7 @@ export function CustomEndpointSetup({ onSaved }: { onSaved: () => void | Promise
 	}
 	useEffect(() => { void reload(); }, []);
 	if (!status || error) return <div className="text-xs">{error ? "Unable to load custom configuration." : "Loading custom configuration…"}{error && <button onClick={() => void reload()}>Retry</button>}</div>;
-	return <CustomEndpointEditor key={status.revision} setup revision0={status.revision} authMode0={status.authMode} keySource0={status.keySource} keyReuseRequired0={status.keyReuseRequired} baseUrl0={status.baseUrl} keyPresent={status.keyPresent} models={status.models} overrides={status.overrides} manualModels0={status.manualModels} onSaved={onSaved} onPinsSaved={reload} onReload={reload} onCancel={reload} />;
+	return <CustomEndpointEditor key={status.revision} setup revision0={status.revision} authMode0={status.authMode} keySource0={status.keySource} keyReuseRequired0={status.keyReuseRequired} baseUrl0={status.baseUrl} keyPresent={status.keyPresent} models={status.models} overrides={status.overrides} manualModels0={status.manualModels} userAgent0={status.userAgent} onSaved={onSaved} onPinsSaved={reload} onReload={reload} onCancel={reload} />;
 }
 
 /** The custom endpoint's status row (shown once configured); clicking re-opens the editor. */
@@ -762,6 +764,16 @@ function pinsPayload(drafts: Record<string, PinDraft>): Record<string, CustomMod
 /** testids must survive ids carrying slashes, colons, dots. */
 const pinTestid = (prefix: string, id: string) => `${prefix}-${id.replace(/[^a-z0-9-]/gi, "_")}`;
 
+/** Quick-fill User-Agent presets for gateways that restrict clients by harness. */
+const CUSTOM_USER_AGENT_PRESET_SENTINEL = "__custom__";
+const USER_AGENT_PRESETS = [
+	{ label: "Default (learnharness)", value: "" },
+	{ label: "OpenCode", value: "opencode/1.14.22" },
+	{ label: "Claude Code", value: "claude-cli/2.1.0" },
+	{ label: "Codex", value: "codex_cli_rs/0.1.0" },
+	{ label: "Oh My Pi", value: "oh-my-pi/1.0.0" },
+] as const;
+
 /** The custom endpoint's connect editor: base URL + key → POST /api/custom-provider
  *  (validate + discover + register), and the per-model limits form → PATCH (pins,
  *  no probe, so it works with the local server switched off). Image capability is
@@ -775,6 +787,7 @@ function CustomEndpointEditor({
 	models,
 	overrides,
 	manualModels0,
+	userAgent0 = "",
 	onSaved,
 	onPinsSaved,
 	onCancel,
@@ -794,6 +807,7 @@ function CustomEndpointEditor({
 	/** Their stored user pins. */
 	overrides: Record<string, CustomModelOverride>;
 	manualModels0: readonly string[];
+	userAgent0?: string;
 	onSaved: () => void | Promise<void>;
 	/** Pins saved — the editor stays open (a form, not a connect). */
 	onPinsSaved: () => void | Promise<void>;
@@ -830,6 +844,10 @@ function CustomEndpointEditor({
 	const [key, setKey] = useState("");
 	const [keyTouched, setKeyTouched] = useState(false);
 	const [manualModels, setManualModels] = useState(manualModels0.join(", "));
+	const [userAgent, setUserAgent] = useState(userAgent0);
+	const [userAgentCustomMode, setUserAgentCustomMode] = useState(() => Boolean(userAgent0) && !USER_AGENT_PRESETS.some((p) => p.value === userAgent0));
+	const matchedPreset = USER_AGENT_PRESETS.find((p) => p.value === userAgent);
+	const selectedUserAgentPreset = userAgentCustomMode || !matchedPreset ? CUSTOM_USER_AGENT_PRESET_SENTINEL : matchedPreset.value;
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	// The limits form: edited drafts over the stored pins, plus the last saved
@@ -879,7 +897,7 @@ function CustomEndpointEditor({
 		const res = await fetch("/api/custom-provider", {
 			method: "POST",
 			headers: { "content-type": "application/json", "if-match": revision },
-			body: JSON.stringify({ baseUrl, authMode, reuseKey, manualModels, ...(authMode === "apiKey" && keyTouched && key.trim() && keySource !== "env" ? { key } : {}) }),
+			body: JSON.stringify({ baseUrl, authMode, reuseKey, manualModels, userAgent, ...(authMode === "apiKey" && keyTouched && key.trim() && keySource !== "env" ? { key } : {}) }),
 		}).catch(() => null);
 		if (!res || !res.ok) {
 			const b = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
@@ -918,6 +936,44 @@ function CustomEndpointEditor({
 				disabled={busy}
 				className="h-7 min-w-0 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
 			/>
+			<div className="flex items-center gap-2">
+				<span className="shrink-0 text-xs text-foreground">User-Agent</span>
+				<select
+					aria-label="Custom endpoint User-Agent preset"
+					data-testid="custom-useragent-preset"
+					value={selectedUserAgentPreset}
+					disabled={busy || pinsBusy}
+					onChange={(e) => {
+						const val = e.target.value;
+						if (val === CUSTOM_USER_AGENT_PRESET_SENTINEL) {
+							setUserAgentCustomMode(true);
+							return;
+						}
+						setUserAgentCustomMode(false);
+						setUserAgent(val);
+					}}
+					className="h-7 shrink-0 rounded-sm border border-border bg-background px-1 font-ui text-xs text-foreground outline-none focus:border-muted-foreground/50"
+				>
+					{USER_AGENT_PRESETS.map((p) => (
+						<option key={p.label} value={p.value}>{p.label}</option>
+					))}
+					<option value={CUSTOM_USER_AGENT_PRESET_SENTINEL}>Custom</option>
+				</select>
+				<input
+					type="text"
+					value={userAgent}
+					onChange={(e) => {
+						const next = e.target.value;
+						setUserAgent(next);
+						setUserAgentCustomMode(!USER_AGENT_PRESETS.some((p) => p.value === next));
+					}}
+					placeholder="Default (learnharness/...)"
+					aria-label="Custom endpoint User-Agent"
+					data-testid="custom-useragent-input"
+					disabled={busy || pinsBusy}
+					className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
+				/>
+			</div>
 			<label className="flex items-center gap-2 text-xs">Authentication
 				<select aria-label="Custom endpoint authentication" data-testid="custom-auth-mode" value={authMode} disabled={busy || pinsBusy} onChange={(e) => { setAuthMode(e.target.value as "keyless" | "apiKey"); setReuseKey(false); }}>
 					<option value="keyless">Keyless</option><option value="apiKey">API key</option>

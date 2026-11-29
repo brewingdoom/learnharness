@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { Type } from "typebox";
 import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall, normalizeContext, type Model, type SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { streamSimple as streamCodex } from "@earendil-works/pi-ai/api/openai-codex-responses";
-import { APP_IDENTITY, piEngineForSpec, piModels, type PiEngine } from "../src/agent/models.ts";
+import { APP_IDENTITY, configureProviderSource, piEngineForSpec, piModels, type PiEngine } from "../src/agent/models.ts";
 import { buildOpenAiCompatibleProvider } from "../src/server/custom-provider.ts";
 import { createPluginWorkerService } from "../src/agent/plugin-workers.ts";
 import { createProberAgent, createTeacherAgent, createPracticeAgent, type AgentBuildOptions } from "../src/agent/teacher-agent.ts";
@@ -439,4 +439,61 @@ describe("native app and conversation identity", { concurrency: false }, () => {
 			}
 		}));
 	}
+
+	it("custom endpoint userAgent overrides APP_IDENTITY across teacher, subagent, side chat, and plugin inference without affecting built-ins", async () => closed(async () => {
+		const directory = mkdtempSync(path.join(tmpdir(), "lh-custom-ua-identity-"));
+		const controller = new AbortController();
+		const models = piModels();
+		const customUa = "opencode/1.14.22";
+		let activeUa: string | undefined = customUa;
+		configureProviderSource({
+			isCustom: (id) => id === "custom",
+			userAgent: (id) => (id === "custom" ? activeUa : undefined),
+			sync(collection) {
+				collection.setProvider(buildOpenAiCompatibleProvider({ baseUrl: "https://agentrouter.invalid/v1", models: [{ id: "m1" }] }));
+			},
+		});
+		try {
+			const requests: { url: string; ua: string | null }[] = [];
+			globalThis.fetch = async (input, init) => {
+				const request = new Request(input, init);
+				requests.push({ url: request.url, ua: request.headers.get("user-agent") });
+				await request.text();
+				return Response.json({ error: { message: "closed fixture" } }, { status: 400 });
+			};
+			const customEngine = piEngineForSpec({ provider: "custom", id: "m1", thinkingLevel: "off" });
+			await createTeacherAgent(undefined, { engine: customEngine, chatId: "chat_custom_ua", tools: {} }).prompt("offline");
+			await assert.rejects(runSubagent([], { engine: customEngine, systemPrompt: "Offline", prompt: "Offline", maxTurns: 1 }), /closed fixture/);
+			await streamSideAnswer({ engine: customEngine, instructions: "Offline", turns: [{ role: "user", text: "Why?" }], chatId: "chat_custom_ua_side" });
+			const pin = { provider: "custom", id: "m1", thinkingLevel: "off" as const };
+			const adapter = createPluginInference({ signal: controller.signal, dataDirectory: directory }, {
+				catalog: () => nativeCatalogFor(pin), providerKeyPresent: () => true, engineForSpec: (spec) => piEngineForSpec(spec),
+			});
+			const res = await adapter.inference.complete({ model: pin, purpose: "user", context: { messages: [{ role: "user", content: "Offline", timestamp: 1 }] }, options: { maxRetries: 0 } });
+			assert.equal(res.stopReason, "error");
+			assert.equal(requests.length, 4);
+			for (const req of requests) assert.equal(req.ua, customUa);
+
+			// Explicit SDK header overrides still win over customProvider.userAgent.
+			await customEngine.streamFn(customEngine.model, normalizeContext({ messages: [{ role: "user", content: "Offline", timestamp: 1 }] }), {
+				headers: { "user-agent": "explicit-header-override" },
+			}).result();
+			assert.equal(requests.at(-1)?.ua, "explicit-header-override");
+
+			// Built-in providers keep APP_IDENTITY even while a custom userAgent is active.
+			const nativeEngine = piEngineForSpec({ provider: "openrouter", id: "openrouter/free", thinkingLevel: "off" });
+			await createTeacherAgent(undefined, { engine: nativeEngine, chatId: "chat_native_ua", tools: {} }).prompt("offline");
+			assert.equal(requests.at(-1)?.ua, `learnharness/${metadata.version}`);
+
+			// Clearing custom userAgent reverts custom endpoint to APP_IDENTITY.
+			activeUa = undefined;
+			await createTeacherAgent(undefined, { engine: customEngine, chatId: "chat_custom_default_ua", tools: {} }).prompt("offline");
+			assert.equal(requests.at(-1)?.ua, `learnharness/${metadata.version}`);
+		} finally {
+			controller.abort();
+			configureProviderSource({ isCustom: () => false, sync() {} });
+			models.deleteProvider("custom");
+			rmSync(directory, { recursive: true, force: true });
+		}
+	}));
 });

@@ -280,6 +280,24 @@ export interface CustomProviderSettings {
 	 *  usable /models list. Kept apart from the snapshot so a reconnect can
 	 *  re-merge them after discovery refreshes. */
 	manualModels?: string[];
+	/** Optional custom User-Agent sent on discovery (/models) and inference
+	 *  requests for this endpoint; absent/empty uses the app default. */
+	userAgent?: string;
+}
+
+export const CUSTOM_USER_AGENT_MAX_LENGTH = 512;
+
+/** Normalize a custom User-Agent string: trims, requires printable ASCII
+ *  (0x20–0x7E) within length bounds, and returns "" when blank or invalid. */
+export function normalizeUserAgent(raw: unknown): string {
+	if (typeof raw !== "string") return "";
+	const value = raw.trim();
+	if (!value || value.length > CUSTOM_USER_AGENT_MAX_LENGTH) return "";
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		if (code < 0x20 || code > 0x7e) return "";
+	}
+	return value;
 }
 
 export function parseModelIds(raw: unknown): string[] {
@@ -763,6 +781,8 @@ function sanitizeCustomProvider(raw: Record<string, unknown>): CustomProviderSet
 	if (Object.keys(overrides).length) out.overrides = overrides;
 	const manualModels = parseModelIds(raw.manualModels);
 	if (manualModels.length) out.manualModels = manualModels;
+	const userAgent = normalizeUserAgent(raw.userAgent);
+	if (userAgent) out.userAgent = userAgent;
 	return out;
 }
 

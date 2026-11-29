@@ -157,4 +157,19 @@ describe("POST /api/custom-provider — typed ids and a failed probe", () => {
 		assert.deepEqual(cp?.overrides, { "disc-1": { context: 200000 } }, "pins follow the ids this connect offers");
 		assert.deepEqual(cp?.manualModels, ["disc-1", "m2"]);
 	});
+
+	it("persists userAgent on successful connect and leaves existing config untouched on 401", async () => {
+		seed(CONNECTED);
+		answerWith(200, "OK", { data: [{ id: "disc-1" }] });
+		const okRes = await post({ baseUrl: BASE, userAgent: "claude-cli/2.1.0" });
+		assert.equal(okRes.status, 200);
+		assert.equal(stored().customProvider?.userAgent, "claude-cli/2.1.0");
+		const status = await route.GET(new Request("http://localhost/api/custom-provider")).json();
+		assert.equal(status.userAgent, "claude-cli/2.1.0");
+
+		answerWith(401, "Unauthorized");
+		const failRes = await post({ baseUrl: BASE, userAgent: "codex_cli_rs/0.1.0" });
+		assert.equal(failRes.status, 502);
+		assert.equal(stored().customProvider?.userAgent, "claude-cli/2.1.0");
+	});
 });

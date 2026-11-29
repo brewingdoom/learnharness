@@ -82,6 +82,7 @@ let collection: ReturnType<typeof createModels> | undefined;
 interface ProviderSource {
 	sync(models: MutableModels): void;
 	isCustom(id: string): boolean;
+	userAgent?(id: string): string | undefined;
 }
 let providerSource: ProviderSource | undefined;
 
@@ -201,7 +202,12 @@ export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (
 				const currentLevel = thinkingPreference
 					? clampThinkingLevel(currentModel, thinkingPreference)
 					: defaultThinkingLevel(currentModel);
-				return current.streamSimple(permitImages(currentModel), context, { ...requestOptions, reasoning: currentLevel === "off" ? undefined : currentLevel });
+				const customUserAgent = providerSource?.userAgent?.(spec.provider);
+				return current.streamSimple(permitImages(currentModel), context, {
+					...requestOptions,
+					...(customUserAgent ? { identity: { ...APP_IDENTITY, userAgent: { custom: customUserAgent } } } : {}),
+					reasoning: currentLevel === "off" ? undefined : currentLevel,
+				});
 			}
 			const purpose = typeof background === "function" ? background : () => background;
 			const stream = spec.provider === "chatgpt" ? chatGPTStream(purpose, lifecycle) : nativeId ? nativeSubscriptionStream(models.getProvider(nativeId)!, purpose, lifecycle) : models.streamSimple.bind(models);
