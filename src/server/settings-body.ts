@@ -499,7 +499,7 @@ export function parseCustomModelOverridesBody(
 	const raw = asRecord(body);
 	if (!raw) return { ok: false, error: "Invalid JSON body" };
 	const map = asRecord(raw.overrides);
-	if (!map) return { ok: false, error: "overrides must be a { modelId: { context?, maxTokens?, reasoning? } } map" };
+	if (!map) return { ok: false, error: "overrides must be a { modelId: { context?, maxTokens?, reasoning?, api? } } map" };
 	const out: Record<string, CustomModelOverride> = {};
 	for (const [key, value] of Object.entries(map)) {
 		const id = key.trim();
@@ -521,6 +521,12 @@ export function parseCustomModelOverridesBody(
 		if (entry.reasoning !== undefined) {
 			if (typeof entry.reasoning !== "boolean") return { ok: false, error: `reasoning for ${id} must be true or false` };
 			pin.reasoning = entry.reasoning;
+		}
+		if (entry.api !== undefined) {
+			if (entry.api !== "openai-completions" && entry.api !== "openai-responses") {
+				return { ok: false, error: `api for ${id} must be "openai-completions" or "openai-responses"` };
+			}
+			pin.api = entry.api;
 		}
 		Object.defineProperty(out, id, { value: pin, enumerable: true, configurable: true, writable: true });
 	}

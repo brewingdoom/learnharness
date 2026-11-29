@@ -6,6 +6,7 @@
  */
 
 import { createProvider, type Api, type Model, type Provider } from "@earendil-works/pi-ai";
+import { lazyApi } from "@earendil-works/pi-ai/api/lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { configureProviderSource, piModels } from "../agent/models.ts";
 import { readSettings } from "../store/settings.ts";
@@ -79,7 +80,7 @@ function toPiModel(
 	return {
 		id: model.id,
 		name: model.id,
-		api: "openai-completions",
+		api: pin?.api ?? "openai-completions",
 		provider: CUSTOM_PROVIDER.id,
 		baseUrl,
 		// Pin wins; else detected from the endpoint's metadata (see
@@ -105,6 +106,8 @@ export function buildOpenAiCompatibleProvider(input: {
 	apiKey?: string;
 }): Provider<Api> {
 	const overrides = input.overrides ?? {};
+	const completionsApi = openAICompletionsApi();
+	const responsesApi = lazyApi(() => import("@earendil-works/pi-ai/api/openai-responses"));
 	return createProvider<Api>({
 		id: CUSTOM_PROVIDER.id,
 		name: CUSTOM_PROVIDER.label,
@@ -114,7 +117,12 @@ export function buildOpenAiCompatibleProvider(input: {
 			resolve: async () => ({ auth: { apiKey: input.apiKey ?? KEYLESS_PLACEHOLDER }, source: input.apiKey ? CUSTOM_PROVIDER.envVar : "keyless" }),
 		} },
 		models: input.models.map((m) => toPiModel(m, input.baseUrl, overrides)),
-		api: openAICompletionsApi(),
+		api: {
+			stream: (model, context, options) =>
+				(model.api === "openai-responses" ? responsesApi : completionsApi).stream(model as never, context, options as never),
+			streamSimple: (model, context, options) =>
+				(model.api === "openai-responses" ? responsesApi : completionsApi).streamSimple(model as never, context, options as never),
+		},
 	});
 }
 

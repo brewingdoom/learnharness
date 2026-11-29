@@ -26,6 +26,7 @@ Edit each model's pins offline:
 | Context budget | User pin → reported limit → **8192 fallback** |
 | Maximum output | User pin → reported limit → **4096 fallback** |
 | Reasoning support | User declaration → reported support |
+| Wire protocol | User pin (`Chat Completions` or `Responses`) → **`openai-completions` fallback** |
 
 Positive integer token pins are accepted, including small output limits; blank removes a pin. The editor labels reported, fallback, and pinned values. **These are request/compaction budgets, not commands to resize the backend's context.** Configure the server separately and match its active limits. Reconnecting prunes pins only to the resulting model IDs.
 
