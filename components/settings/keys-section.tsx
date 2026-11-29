@@ -726,17 +726,20 @@ function CustomEndpointRow({
 }
 
 /** A pin row's raw input state — "" means "no pin": the endpoint's own value,
- *  then the compiled default, decides. `reasoning` is tri-state. */
+ *  then the compiled default, decides. `reasoning` is tri-state. `api`
+ *  defaults to "" (OpenAI Chat Completions) unless set to "openai-responses". */
 interface PinDraft {
 	context: string;
 	maxTokens: string;
 	reasoning: "" | "on" | "off";
+	api: "" | "openai-responses";
 }
 
 const pinDraft = (pin: CustomModelOverride | undefined): PinDraft => ({
 	context: pin?.context === undefined ? "" : String(pin.context),
 	maxTokens: pin?.maxTokens === undefined ? "" : String(pin.maxTokens),
 	reasoning: pin?.reasoning === undefined ? "" : pin.reasoning ? "on" : "off",
+	api: pin?.api === "openai-responses" ? "openai-responses" : "",
 });
 
 /** One draft row per discovered model, seeded from the stored pins. */
@@ -756,6 +759,7 @@ function pinsPayload(drafts: Record<string, PinDraft>): Record<string, CustomMod
 		if (d.context.trim()) pin.context = Number(d.context);
 		if (d.maxTokens.trim()) pin.maxTokens = Number(d.maxTokens);
 		if (d.reasoning !== "") pin.reasoning = d.reasoning === "on";
+		if (d.api !== "") pin.api = d.api;
 		if (Object.keys(pin).length) Object.defineProperty(out, id, { value: pin, enumerable: true });
 	}
 	return out;
@@ -1035,7 +1039,7 @@ function CustomEndpointEditor({
 						{models.map((m) => {
 							const d = draftOf(m);
 							return (
-								<div key={m.id} className="flex items-center gap-2" data-testid={pinTestid("custom-pin-row", m.id)}>
+								<div key={m.id} className="flex flex-wrap items-center gap-2" data-testid={pinTestid("custom-pin-row", m.id)}>
 									<span className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground" title={m.id}>
 										{m.id}
 										<span className="block text-[10px] text-muted-foreground">Context: {d.context.trim() ? "user pin" : m.context ? `reported ${m.context}` : `fallback ${CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW}`} · Output: {d.maxTokens.trim() ? "user pin" : m.maxTokens ? `reported ${m.maxTokens}` : `fallback ${CUSTOM_MODEL_DEFAULT_MAX_TOKENS}`}</span>
@@ -1073,6 +1077,17 @@ function CustomEndpointEditor({
 										<option value="">Reasoning effort: Use reported</option>
 										<option value="on">Reasoning effort: Supported</option>
 										<option value="off">Reasoning effort: Not supported</option>
+									</select>
+									<select
+										value={d.api}
+										onChange={(e) => setDraft(m, { api: e.target.value as PinDraft["api"] })}
+										aria-label={`${m.id} API protocol`}
+										data-testid={pinTestid("custom-pin-api", m.id)}
+										disabled={pinsBusy}
+										className="h-7 shrink-0 rounded-sm border border-border bg-background px-1 font-ui text-[11px] text-foreground outline-none focus:border-muted-foreground/50"
+									>
+										<option value="">API: Chat Completions</option>
+										<option value="openai-responses">API: Responses (/responses)</option>
 									</select>
 								</div>
 							);

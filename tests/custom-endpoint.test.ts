@@ -101,6 +101,8 @@ describe("sanitizeUserSettings / sanitizeCustomModelOverrides — pins", () => {
 					llama: { context: 131072, maxTokens: 8192, reasoning: true },
 					qwen: { context: 10 }, // Small positive budgets are preserved.
 					quiet: { reasoning: false }, // a real pin, not an absent one
+					resp: { api: "openai-responses" },
+					badapi: { api: "anthropic-messages" },
 					junk: { context: "big", maxTokens: -1, reasoning: "yes" }, // every field junk
 					" ": { context: 4096 }, // no usable id
 					nope: "not-an-object",
@@ -111,6 +113,7 @@ describe("sanitizeUserSettings / sanitizeCustomModelOverrides — pins", () => {
 			llama: { context: 131072, maxTokens: 8192, reasoning: true },
 			qwen: { context: 10 },
 			quiet: { reasoning: false },
+			resp: { api: "openai-responses" },
 		});
 	});
 	it("prunes pins for models the endpoint no longer advertises — the single prune law", () => {
@@ -151,12 +154,16 @@ describe("parseCustomModelOverridesBody — the strict write side", () => {
 		assert.equal(r.ok, false);
 		if (!r.ok) assert.ok(r.error.includes(String(CUSTOM_MODEL_PIN_FLOOR)), r.error);
 	});
-	it("rejects a fractional count, a non-boolean reasoning, and a missing overrides map", () => {
+	it("rejects a fractional count, a non-boolean reasoning, an invalid api, and a missing overrides map", () => {
 		assert.equal(parseCustomModelOverridesBody({ overrides: { a: { context: 4096.5 } } }).ok, false);
 		assert.equal(parseCustomModelOverridesBody({ overrides: { a: { reasoning: "on" } } }).ok, false);
+		assert.equal(parseCustomModelOverridesBody({ overrides: { a: { api: "invalid-api" } } }).ok, false);
 		assert.equal(parseCustomModelOverridesBody({ overrides: { a: "nope" } }).ok, false);
 		assert.equal(parseCustomModelOverridesBody({}).ok, false);
 		assert.equal(parseCustomModelOverridesBody(null).ok, false);
+		const okResp = parseCustomModelOverridesBody({ overrides: { a: { api: "openai-responses" } } });
+		assert.ok(okResp.ok);
+		assert.deepEqual(okResp.settings, { a: { api: "openai-responses" } });
 	});
 });
 
@@ -307,10 +314,15 @@ describe("buildOpenAiCompatibleProvider / syncCustomProvider", () => {
 		assert.deepEqual(getSupportedThinkingLevels(plain!), ["off"]);
 	});
 
-	it("registers the native provider in the shared collection", () => {
-		piModels().setProvider(buildOpenAiCompatibleProvider({ baseUrl: "http://h/v1", models: [{ id: "live" }] }));
+	it("registers the native provider in the shared collection and honors per-model api overrides", () => {
+		piModels().setProvider(buildOpenAiCompatibleProvider({
+			baseUrl: "http://h/v1",
+			models: [{ id: "live" }, { id: "resp" }],
+			overrides: { resp: { api: "openai-responses" } },
+		}));
 		assert.ok(piModels().getProvider(CUSTOM_PROVIDER.id), "provider registered");
-		assert.ok(piModels().getModel(CUSTOM_PROVIDER.id, "live"), "model resolvable");
+		assert.equal(piModels().getModel(CUSTOM_PROVIDER.id, "live")?.api, "openai-completions");
+		assert.equal(piModels().getModel(CUSTOM_PROVIDER.id, "resp")?.api, "openai-responses");
 		piModels().deleteProvider(CUSTOM_PROVIDER.id);
 		assert.equal(piModels().getProvider(CUSTOM_PROVIDER.id), undefined, "provider removed");
 	});

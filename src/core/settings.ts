@@ -250,6 +250,8 @@ export interface CustomModel {
 	maxTokens?: number;
 }
 
+export type CustomModelApi = "openai-completions" | "openai-responses";
+
 /** A user pin for one custom model: it beats what the endpoint publishes
  *  (owner ruling — explicit user intent wins; a local server's number is
  *  often wrong or absent). Absent field = no pin. `reasoning` is tri-state:
@@ -259,6 +261,8 @@ export interface CustomModelOverride {
 	context?: number;
 	maxTokens?: number;
 	reasoning?: boolean;
+	/** Wire protocol override for this model (absent = "openai-completions"). */
+	api?: CustomModelApi;
 }
 
 /** The single custom endpoint's stored config (delta section). */
@@ -725,6 +729,7 @@ function sanitizeCustomModelOverride(raw: unknown): CustomModelOverride | undefi
 	const maxTokens = positiveInt(rec.maxTokens);
 	if (maxTokens) out.maxTokens = Math.max(CUSTOM_MODEL_PIN_FLOOR, maxTokens);
 	if (typeof rec.reasoning === "boolean") out.reasoning = rec.reasoning;
+	if (rec.api === "openai-completions" || rec.api === "openai-responses") out.api = rec.api;
 	return Object.keys(out).length ? out : undefined;
 }
 

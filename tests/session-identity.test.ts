@@ -450,7 +450,11 @@ describe("native app and conversation identity", { concurrency: false }, () => {
 			isCustom: (id) => id === "custom",
 			userAgent: (id) => (id === "custom" ? activeUa : undefined),
 			sync(collection) {
-				collection.setProvider(buildOpenAiCompatibleProvider({ baseUrl: "https://agentrouter.invalid/v1", models: [{ id: "m1" }] }));
+				collection.setProvider(buildOpenAiCompatibleProvider({
+					baseUrl: "https://agentrouter.invalid/v1",
+					models: [{ id: "m1" }, { id: "gpt-6.2-astra" }],
+					overrides: { "gpt-6.2-astra": { api: "openai-responses" } },
+				}));
 			},
 		});
 		try {
@@ -472,7 +476,16 @@ describe("native app and conversation identity", { concurrency: false }, () => {
 			const res = await adapter.inference.complete({ model: pin, purpose: "user", context: { messages: [{ role: "user", content: "Offline", timestamp: 1 }] }, options: { maxRetries: 0 } });
 			assert.equal(res.stopReason, "error");
 			assert.equal(requests.length, 4);
-			for (const req of requests) assert.equal(req.ua, customUa);
+			for (const req of requests) {
+				assert.equal(req.ua, customUa);
+				assert.equal(new URL(req.url).pathname, "/v1/chat/completions");
+			}
+
+			// A model pinned to openai-responses routes to /v1/responses while keeping custom User-Agent.
+			const responsesEngine = piEngineForSpec({ provider: "custom", id: "gpt-6.2-astra", thinkingLevel: "off" });
+			await createTeacherAgent(undefined, { engine: responsesEngine, chatId: "chat_custom_responses", tools: {} }).prompt("offline");
+			assert.equal(new URL(requests.at(-1)!.url).pathname, "/v1/responses");
+			assert.equal(requests.at(-1)?.ua, customUa);
 
 			// Explicit SDK header overrides still win over customProvider.userAgent.
 			await customEngine.streamFn(customEngine.model, normalizeContext({ messages: [{ role: "user", content: "Offline", timestamp: 1 }] }), {
