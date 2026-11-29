@@ -84,6 +84,7 @@ let collection: ReturnType<typeof createModels> | undefined;
 interface ProviderSource {
 	sync(models: MutableModels): void;
 	isCustom(id: string): boolean;
+	userAgent?(id: string): string | undefined;
 }
 let providerSource: ProviderSource | undefined;
 
@@ -263,10 +264,15 @@ export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (
 					? clampThinkingLevel(currentModel, thinkingPreference)
 					: defaultThinkingLevel(currentModel);
 				const customModel = permitImages(currentModel);
+				const customUserAgent = providerSource?.userAgent?.(spec.provider);
 				return current.streamSimple(
 					customModel,
 					context,
-					{ ...requestOptions, reasoning: currentLevel === "off" ? undefined : currentLevel },
+					{
+						...requestOptions,
+						...(customUserAgent ? { identity: { ...APP_IDENTITY, userAgent: { custom: customUserAgent } } } : {}),
+						reasoning: currentLevel === "off" ? undefined : currentLevel,
+					},
 				);
 			}
 			const purpose = typeof background === "function" ? background : () => background;

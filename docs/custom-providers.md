@@ -8,7 +8,8 @@ LearnHarness supports **one custom OpenAI-compatible endpoint with multiple mode
 2. Enter the complete API base URL, such as `http://localhost:11434/v1`. LearnHarness **does not append `/v1`**. HTTP/HTTPS and private-network addresses are supported; embedded credentials, query strings, fragments, and discovery redirects are rejected.
 3. Choose **Keyless** or **API key**. Keyless ignores saved/environment custom keys. API key uses `CUSTOM_OPENAI_API_KEY`; a real environment value overrides a saved value, and the editor identifies environment ownership.
 4. Optionally enter model IDs, separated by commas or whitespace, for servers without working model discovery.
-5. Click **Connect**, then select Strong, Cheap, and Vision models.
+5. Optionally pick a **User-Agent** preset (or enter a custom value) for gateways that restrict requests to specific coding-harness clients. Leaving it blank uses LearnHarness's default identity (`learnharness/<version>` for inference).
+6. Click **Connect**, then select Strong, Cheap, and Vision models.
 
 A key is bound to the canonical endpoint URL and authentication mode. Changing the URL requires a new effective key or explicit consent to reuse it; it is never silently forwarded. Clearing the API key input keeps API key mode selected: leave it blank to keep the authorized effective key, or explicitly select Keyless to connect without a key. Use this editor—not generic key management—to change custom credentials.
 
@@ -28,7 +29,7 @@ Edit each model's pins offline:
 
 Positive integer token pins are accepted, including small output limits; blank removes a pin. The editor labels reported, fallback, and pinned values. **These are request/compaction budgets, not commands to resize the backend's context.** Configure the server separately and match its active limits. Reconnecting prunes pins only to the resulting model IDs.
 
-Reasoning support declares a capability; it does not enable execution. The normal Pi effort picker remains available, but **Off may not disable a backend's default thinking**. There is no model-name inference, Ollama preset, thinking-map/compatibility editor, or nonstandard-header editor.
+Reasoning support declares a capability; it does not enable execution. The normal Pi effort picker remains available, but **Off may not disable a backend's default thinking**. There is no model-name inference, Ollama preset, thinking-map/compatibility editor, or arbitrary custom-headers editor beyond the optional `User-Agent`.
 
 ## Images
 

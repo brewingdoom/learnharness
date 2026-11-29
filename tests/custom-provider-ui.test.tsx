@@ -29,6 +29,11 @@ async function selectMode(value: string) {
 	Object.defineProperty(select, "value", { value, configurable: true });
 	await act(async () => select.dispatchEvent(new dom.window.Event("change", { bubbles: true })));
 }
+async function selectUserAgentPreset(value: string) {
+	const select = element("custom-useragent-preset");
+	Object.defineProperty(select, "value", { value, configurable: true, writable: true });
+	await act(async () => select.dispatchEvent(new dom.window.Event("change", { bubbles: true })));
+}
 afterEach(async () => { await act(async () => root?.unmount()); host?.remove(); root = undefined; host = undefined; globalThis.fetch = originalFetch; });
 for (const setup of [false, true]) {
 	test(`${setup ? "Setup" : "Settings"} hides key input in Keyless and reveals it only in API key mode`, async () => {
@@ -50,3 +55,21 @@ test("model controls use approved effort labels, right-align Save limits, and gr
 	const children = Array.from(element("custom-endpoint-editor").children); assert.ok(children.indexOf(help) > children.indexOf(element("custom-pins")));
 	assert.match(help.textContent ?? "", /do not resize backend context/); assert.match(help.textContent ?? "", /Off may not disable/);
 });
+for (const setup of [false, true]) {
+	test(`${setup ? "Setup" : "Settings"} User-Agent presets fill the input and switching to custom text updates the selector`, async () => {
+		await mount(setup);
+		const preset = element("custom-useragent-preset") as HTMLSelectElement;
+		const input = element("custom-useragent-input") as HTMLInputElement;
+		assert.equal(preset.value, "");
+		assert.equal(input.value, "");
+		await selectUserAgentPreset("opencode/1.14.22");
+		assert.equal(input.value, "opencode/1.14.22");
+		assert.equal(preset.value, "opencode/1.14.22");
+		await selectUserAgentPreset("__custom__");
+		assert.equal(preset.value, "__custom__");
+		assert.equal(input.value, "opencode/1.14.22");
+		await selectUserAgentPreset("");
+		assert.equal(preset.value, "");
+		assert.equal(input.value, "");
+	});
+}

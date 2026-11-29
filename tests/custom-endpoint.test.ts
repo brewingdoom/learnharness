@@ -13,8 +13,10 @@ import {
 	CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW,
 	CUSTOM_MODEL_DEFAULT_MAX_TOKENS,
 	CUSTOM_MODEL_PIN_FLOOR,
+	CUSTOM_USER_AGENT_MAX_LENGTH,
 	customProviderUsable,
 	normalizeBaseUrl,
+	normalizeUserAgent,
 	parseModelIds,
 	sanitizeCustomModelOverrides,
 	sanitizeUserSettings,
@@ -161,7 +163,7 @@ describe("parseCustomModelOverridesBody — the strict write side", () => {
 // ─── resolution ──────────────────────────────────────────────────────────
 describe("resolveSettings — customProvider", () => {
 	it("resolves an absent section to concrete defaults", () => {
-		assert.deepEqual(resolveSettings(null).customProvider, { baseUrl: "", models: [], overrides: {}, manualModels: [] });
+		assert.deepEqual(resolveSettings(null).customProvider, { baseUrl: "", models: [], overrides: {}, manualModels: [], userAgent: "" });
 	});
 	it("carries stored pins through to the concrete view", () => {
 		const resolved = resolveSettings({
@@ -176,6 +178,31 @@ describe("resolveSettings — customProvider", () => {
 			customProvider: { baseUrl: "http://h/v1", models: [{ id: "a" }], manualModels: ["a"] },
 		});
 		assert.deepEqual(resolved.customProvider.manualModels, ["a"]);
+	});
+	it("carries stored custom userAgent through to the concrete view", () => {
+		const resolved = resolveSettings({
+			version: 1,
+			customProvider: { baseUrl: "http://h/v1", models: [{ id: "a" }], userAgent: "opencode/1.14.22" },
+		});
+		assert.equal(resolved.customProvider.userAgent, "opencode/1.14.22");
+	});
+});
+
+describe("custom User-Agent normalization & sanitization", () => {
+	it("trims valid printable ASCII strings and rejects blanks, control chars, non-ASCII, and oversize values", () => {
+		assert.equal(normalizeUserAgent("  opencode/1.14.22  "), "opencode/1.14.22");
+		assert.equal(normalizeUserAgent("   "), "");
+		assert.equal(normalizeUserAgent(undefined), "");
+		assert.equal(normalizeUserAgent("bad\r\nX-Injected: 1"), "");
+		assert.equal(normalizeUserAgent("bad\u0000"), "");
+		assert.equal(normalizeUserAgent("café/1.0"), "");
+		assert.equal(normalizeUserAgent("a".repeat(CUSTOM_USER_AGENT_MAX_LENGTH + 1)), "");
+	});
+	it("sanitizer preserves valid userAgent and drops invalid/empty ones", () => {
+		const kept = sanitizeUserSettings({ version: 1, customProvider: { baseUrl: "http://h/v1", userAgent: " claude-cli/2.1.0 " } });
+		assert.equal(kept?.customProvider?.userAgent, "claude-cli/2.1.0");
+		const dropped = sanitizeUserSettings({ version: 1, customProvider: { baseUrl: "http://h/v1", userAgent: "bad\nua" } });
+		assert.equal(dropped?.customProvider?.userAgent, undefined);
 	});
 });
 
@@ -466,5 +493,15 @@ describe("discoverModels", () => {
 		assert.equal((await discoverModels("http://h/v1")).ok, false);
 		stubFetch(() => ({ status: 200, body: { unexpected: true } }));
 		assert.equal((await discoverModels("http://h/v1")).ok, false);
+	});
+	it("sends the custom User-Agent header on discovery when configured", async () => {
+		let seenUa: string | null = null;
+		globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+			seenUa = new Headers(init?.headers).get("user-agent");
+			return new Response(JSON.stringify({ data: [{ id: "m1" }] }), { status: 200 });
+		}) as unknown as typeof fetch;
+		const r = await discoverModels("http://h/v1", "sk-test", "opencode/1.14.22");
+		assert.ok(r.ok);
+		assert.equal(seenUa, "opencode/1.14.22");
 	});
 });

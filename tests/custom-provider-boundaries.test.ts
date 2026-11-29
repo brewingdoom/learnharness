@@ -23,7 +23,7 @@ const get = (inspect = false) => route.GET(new Request(`http://localhost/api/cus
 function mutate(body: unknown, method = "POST", headers: Record<string, string> = {}) {
 	return route.POST(new Request("http://localhost/api/custom-provider", { method, headers: { origin: "http://localhost", "content-type": "application/json", "if-match": get().headers.get("etag")!, ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
 }
-let requests: { url: string; authorization: string | null }[];
+let requests: { url: string; authorization: string | null; userAgent: string | null }[];
 beforeEach(() => {
 	mock.restoreAll();
 	process.env.LH_IGNORE_ENV_KEYS = "1";
@@ -31,7 +31,8 @@ beforeEach(() => {
 	fs.writeFileSync(path.join(scratch, "auth.json"), "{}"); seed();
 	requests = [];
 	globalThis.fetch = async (url, options) => {
-		requests.push({ url: String(url), authorization: new Headers(options?.headers).get("authorization") });
+		const headers = new Headers(options?.headers);
+		requests.push({ url: String(url), authorization: headers.get("authorization"), userAgent: headers.get("user-agent") });
 		assert.equal(options?.redirect, "manual");
 		assert.ok(options?.signal instanceof AbortSignal);
 		return Response.json({ data: [{ id: "m" }] });
@@ -214,4 +215,16 @@ test("settings-write failure restores previous key/config and reports failure", 
 	const res = await mutate({ baseUrl: "http://new", authMode: "apiKey", key: "new-key" });
 	assert.equal(res.status, 500); assert.ok(!(await res.text()).includes("private-io-details"));
 	assert.equal(keys.keyValue(CUSTOM_PROVIDER.envVar), "old-key"); assert.deepEqual(current(), before);
+});
+test("custom userAgent validates input, forwards header on /models probe, and clears when blank", async () => {
+	assert.equal((await mutate({ baseUrl: "http://new/v1", authMode: "keyless", userAgent: 123 })).status, 400);
+	assert.equal((await mutate({ baseUrl: "http://new/v1", authMode: "keyless", userAgent: "bad\r\nheader" })).status, 400);
+	assert.equal(requests.length, 0);
+	assert.equal((await mutate({ baseUrl: "http://new/v1", authMode: "keyless", userAgent: "  opencode/1.14.22  " })).status, 200);
+	assert.equal(requests[0]?.userAgent, "opencode/1.14.22");
+	assert.equal(current().customProvider.userAgent, "opencode/1.14.22");
+	assert.equal((await get().json()).userAgent, "opencode/1.14.22");
+	assert.equal((await mutate({ baseUrl: "http://new/v1", authMode: "keyless", userAgent: "" })).status, 200);
+	assert.equal(requests[1]?.userAgent, null);
+	assert.equal(current().customProvider.userAgent, undefined);
 });
