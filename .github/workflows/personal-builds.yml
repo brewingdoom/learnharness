@@ -117,3 +117,49 @@ jobs:
             dist/*.dmg
             dist/*.exe
             dist/*.AppImage
+
+  release:
+    name: Publish GitHub Release
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v7
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Create or update custom-latest release on fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")
+          tag="custom-latest"
+          title="LearnHarness ${version} (Custom User-Agent)"
+          notes="Automated personal build from \`custom-user-agent\` (${GITHUB_SHA::7}). Includes unsigned macOS DMG, Windows EXE, and Linux AppImage."
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f "$tag" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$tag"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "$title" --notes "$notes"
+            while IFS= read -r old; do
+              [[ -n "$old" ]] && gh release delete-asset "$tag" "$old" -y
+            done < <(gh release view "$tag" --json assets --jq '.assets[].name')
+          else
+            gh release create "$tag" --title "$title" --notes "$notes"
+          fi
+
+          mapfile -t files < <(find release-assets -type f | sort)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "No release assets found" >&2
+            exit 1
+          fi
+          gh release upload "$tag" "${files[@]}" --clobber
