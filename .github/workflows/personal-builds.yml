@@ -120,7 +120,8 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: package
+    needs: [quality, package]
+    if: ${{ !cancelled() && needs.quality.result == 'success' && (needs.package.result == 'success' || needs.package.result == 'failure') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -136,12 +137,24 @@ jobs:
       - name: Create or update custom-latest release on fork
         env:
           GH_TOKEN: ${{ github.token }}
+          PACKAGE_RESULT: ${{ needs.package.result }}
         run: |
           set -euo pipefail
+          mapfile -t files < <(find release-assets -type f 2>/dev/null | sort)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "No release assets found from package jobs; leaving existing release unchanged." >&2
+            exit 1
+          fi
+
           version=$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")
           tag="custom-latest"
           title="LearnHarness ${version} (Custom User-Agent)"
-          notes="Automated personal build from \`custom-user-agent\` (${GITHUB_SHA::7}). Includes unsigned macOS DMG, Windows EXE, and Linux AppImage."
+          status_note="partial build — one or more OS runners failed"
+          if [[ "$PACKAGE_RESULT" == "success" ]]; then
+            status_note="all OS builds succeeded"
+          fi
+          asset_list=$(printf -- '- `%s`\n' "${files[@]##*/}")
+          notes=$(printf 'Automated personal build from `custom-user-agent` (`%s`).\n\nIncluded assets (%s):\n%s\n' "${GITHUB_SHA::7}" "$status_note" "$asset_list")
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -157,9 +170,4 @@ jobs:
             gh release create "$tag" --title "$title" --notes "$notes"
           fi
 
-          mapfile -t files < <(find release-assets -type f | sort)
-          if [[ ${#files[@]} -eq 0 ]]; then
-            echo "No release assets found" >&2
-            exit 1
-          fi
           gh release upload "$tag" "${files[@]}" --clobber
