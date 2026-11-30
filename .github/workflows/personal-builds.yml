@@ -2,7 +2,7 @@ name: Personal multi-OS builds
 
 on:
   push:
-    branches: [custom-user-agent]
+    branches: [custom-ua]
   workflow_dispatch:
 
 permissions:
@@ -121,7 +121,7 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: [quality, package]
-    if: ${{ !cancelled() && needs.quality.result == 'success' && (needs.package.result == 'success' || needs.package.result == 'failure') }}
+    if: ${{ !cancelled() && needs.quality.result == 'success' && needs.package.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -154,7 +154,7 @@ jobs:
             status_note="all OS builds succeeded"
           fi
           asset_list=$(printf -- '- `%s`\n' "${files[@]##*/}")
-          notes=$(printf 'Automated personal build from `custom-user-agent` (`%s`).\n\nIncluded assets (%s):\n%s\n' "${GITHUB_SHA::7}" "$status_note" "$asset_list")
+          notes=$(printf 'Automated personal build from `%s` (`%s`).\n\nIncluded assets (%s):\n%s\n' "${GITHUB_REF_NAME}" "${GITHUB_SHA::7}" "$status_note" "$asset_list")
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -162,7 +162,7 @@ jobs:
           git push -f origin "refs/tags/$tag"
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --title "$title" --notes "$notes"
+            gh release edit "$tag" --title "$title" --notes "$notes" --draft=false --prerelease=false
             while IFS= read -r old; do
               [[ -n "$old" ]] && gh release delete-asset "$tag" "$old" -y
             done < <(gh release view "$tag" --json assets --jq '.assets[].name')
