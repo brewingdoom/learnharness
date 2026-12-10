@@ -178,7 +178,7 @@ test("clearing or typing whitespace in custom API key input keeps API key mode s
 		byTestid<HTMLButtonElement>("custom-save").click();
 	});
 	await waitFor(() => Boolean(host?.querySelector('[data-testid="custom-endpoint-row-btn"]')) && !host?.querySelector('[data-testid="custom-endpoint-editor"]'), "initial Connect completed");
-	assert.deepEqual(connectRequests, [{ baseUrl: mockBaseUrl, authMode: "apiKey", reuseKey: false, manualModels: "", key: initialKey }]);
+	assert.deepEqual(connectRequests, [{ baseUrl: mockBaseUrl, authMode: "apiKey", reuseKey: false, manualModels: "", userAgent: "", key: initialKey }]);
 
 	// A configured endpoint can reconnect with its authorized effective key.
 	await act(async () => {
@@ -202,7 +202,7 @@ test("clearing or typing whitespace in custom API key input keeps API key mode s
 	});
 	await waitFor(() => !host?.querySelector('[data-testid="custom-endpoint-editor"]'), "reconnect completed");
 	assert.equal(connectRequests.length, 2);
-	assert.deepEqual(connectRequests[1], { baseUrl: mockBaseUrl, authMode: "apiKey", reuseKey: false, manualModels: "" }, "blank field requests API key mode without a replacement key");
+	assert.deepEqual(connectRequests[1], { baseUrl: mockBaseUrl, authMode: "apiKey", reuseKey: false, manualModels: "", userAgent: "" }, "blank field requests API key mode without a replacement key");
 
 	// Explicit choice of Keyless via dropdown still works when user intends it.
 	await act(async () => {
